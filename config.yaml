@@ -1,0 +1,84 @@
+data:
+  db_path: "data/online_shopping.db"
+  table_name: "online_shopping"
+  target_column: "PurchaseCompleted"
+  random_state: 42
+  test_size: 0.2
+
+preprocessing:
+  # Sign-flip fix columns (negative values are recording errors — take abs)
+  abs_fix_columns: ["BounceRate", "ProductPageTime"]
+  # GeographicRegion: negative values are sentinels for unknown region
+  sentinel_columns:
+    GeographicRegion: 0          # replace any negative value with 0
+  # CustomerType label normalisation map
+  customertype_map:
+    "":                  "Unknown"
+    "nan":               "Unknown"
+    "None":              "Unknown"
+    "Unknown":           "Unknown"
+    "returning_Visitor": "Returning_Visitor"
+  # IterativeImputer (MICE) settings — models each missing value from other features
+  iterative_imputer_max_iter: 10
+  iterative_imputer_random_state: 42
+
+feature_engineering:
+  # Binary flag: non-zero PageValue is a near-perfect purchase signal
+  create_has_page_value: true
+  # EngagementScore = log1p(PageValue) × log1p(ProductPageTime)
+  # Captures users who viewed high-value pages AND spent significant time
+  create_engagement_score: true
+  # ExitBounce ratio: relative exit pressure beyond bounce behaviour
+  create_exit_bounce_ratio: true
+  # Bin SpecialDayProximity into ordinal levels
+  bin_special_day: true
+
+training:
+  # Class imbalance: class_weight or smote
+  imbalance_strategy: "class_weight"
+  cv_folds: 5
+  scoring_metric: "roc_auc"
+  # Optuna trials per model (increase for better tuning, decrease for speed)
+  optuna_n_trials: 30
+  optuna_timeout_seconds: 120    # per model cap
+
+  models:
+    lightgbm:
+      enabled: true
+      search_space:
+        n_estimators: [100, 600]
+        learning_rate: [0.01, 0.3]       # log-uniform
+        max_depth: [3, 8]
+        num_leaves: [15, 127]
+        subsample: [0.6, 1.0]
+        colsample_bytree: [0.6, 1.0]
+        min_child_samples: [10, 60]
+
+    extra_trees:
+      enabled: true
+      search_space:
+        n_estimators: [100, 400]
+        max_depth: [5, 25]               # null = unlimited handled in code
+        min_samples_split: [2, 20]
+        min_samples_leaf: [1, 10]
+        max_features: ["sqrt", "log2"]
+
+    mlp:
+      enabled: true
+      search_space:
+        hidden_layer_sizes: ["64", "128", "64_32", "128_64", "256_128"]
+        alpha: [0.00001, 0.1]
+        learning_rate_init: [0.0001, 0.01]
+        max_iter: [500]
+
+    logistic_regression:
+      enabled: true
+      search_space:
+        C: [0.001, 100.0]               # log-uniform
+        solver: ["lbfgs", "saga"]
+        max_iter: [2000]
+
+output:
+  results_path: "outputs/results.txt"
+  model_path: "outputs/best_model.pkl"
+  importance_path: "outputs/feature_importance.txt"

@@ -1,0 +1,5 @@
+*db
+outputs/
+*.pkl
+venv
+__pycache__
